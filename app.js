@@ -127,9 +127,7 @@ function normalizeItem(item) {
 
     const name = item.name.trim();
 
-    if (!name) {
-        return null;
-    }
+    if (!name) return null;
 
     return {
         id: typeof item.id === "string" ? item.id : generateId(),
@@ -169,7 +167,7 @@ function saveData() {
     categoryItems[selectedCategory] = items;
 
     const data = {
-        version: 3,
+        version: 4,
         selectedCategory,
         title: elements.listTitleInput.value,
         categories,
@@ -353,7 +351,7 @@ elements.addCategoryButton?.addEventListener("click", () => {
 });
 
 // --------------------------------------------------
-// Selection and Movement
+// Item Selection
 // --------------------------------------------------
 
 function updateSelectedItemUI() {
@@ -487,8 +485,6 @@ function createItemElement(item) {
 
         if (selectedItemId) {
             showToast("Madde seçildi. Taşımak için bir seviyeye dokun.");
-        } else {
-            showToast("Madde seçimi kaldırıldı.");
         }
     });
 
@@ -511,7 +507,7 @@ function createItemElement(item) {
 }
 
 // --------------------------------------------------
-// Touch Selection Event Listeners
+// Touch Selection and Drag & Drop
 // --------------------------------------------------
 
 document.querySelectorAll(".tier-items").forEach(zone => {
@@ -520,51 +516,7 @@ document.querySelectorAll(".tier-items").forEach(zone => {
 
         moveSelectedItemToTier(zone.dataset.dropzone);
     });
-});
 
-elements.itemPool?.addEventListener("click", event => {
-    if (event.target.closest(".list-item")) return;
-
-    moveSelectedItemToPool();
-});
-
-// --------------------------------------------------
-// Add Items
-// --------------------------------------------------
-
-elements.itemForm?.addEventListener("submit", event => {
-    event.preventDefault();
-
-    const name = elements.itemInput.value.trim();
-
-    if (!name) {
-        showToast("Lütfen bir madde adı yaz.");
-        return;
-    }
-
-    if (name.length > 100) {
-        showToast("Madde adı en fazla 100 karakter olabilir.");
-        return;
-    }
-
-    if (items.some(item => item.name.toLowerCase() === name.toLowerCase())) {
-        showToast("Bu madde zaten listede bulunuyor.");
-        return;
-    }
-
-    items.push(createItem(name));
-
-    elements.itemInput.value = "";
-
-    renderItems();
-    saveData();
-});
-
-// --------------------------------------------------
-// Drag and Drop
-// --------------------------------------------------
-
-document.querySelectorAll(".tier-items").forEach(zone => {
     zone.addEventListener("dragover", event => {
         event.preventDefault();
         zone.classList.add("drag-over");
@@ -594,6 +546,12 @@ document.querySelectorAll(".tier-items").forEach(zone => {
     });
 });
 
+elements.itemPool?.addEventListener("click", event => {
+    if (event.target.closest(".list-item")) return;
+
+    moveSelectedItemToPool();
+});
+
 elements.itemPool?.addEventListener("dragover", event => {
     event.preventDefault();
 });
@@ -611,6 +569,38 @@ elements.itemPool?.addEventListener("drop", event => {
 
     item.tier = null;
     selectedItemId = null;
+
+    renderItems();
+    saveData();
+});
+
+// --------------------------------------------------
+// Add Items
+// --------------------------------------------------
+
+elements.itemForm?.addEventListener("submit", event => {
+    event.preventDefault();
+
+    const name = elements.itemInput.value.trim();
+
+    if (!name) {
+        showToast("Lütfen bir madde adı yaz.");
+        return;
+    }
+
+    if (name.length > 100) {
+        showToast("Madde adı en fazla 100 karakter olabilir.");
+        return;
+    }
+
+    if (items.some(item => item.name.toLowerCase() === name.toLowerCase())) {
+        showToast("Bu madde zaten listede bulunuyor.");
+        return;
+    }
+
+    items.push(createItem(name));
+
+    elements.itemInput.value = "";
 
     renderItems();
     saveData();
@@ -777,7 +767,7 @@ document.addEventListener("keydown", event => {
 });
 
 // --------------------------------------------------
-// Sharing System
+// Sharing Utilities
 // --------------------------------------------------
 
 function encodeShareData(data) {
@@ -799,7 +789,7 @@ function encodeShareData(data) {
 function decodeShareData(encoded) {
     if (
         typeof encoded !== "string" ||
-        encoded.length > 10000 ||
+        encoded.length > 12000 ||
         !/^[A-Za-z0-9_-]+$/.test(encoded)
     ) {
         throw new Error("Invalid share data.");
@@ -838,6 +828,15 @@ function isLocalAddress() {
     );
 }
 
+function checkShareAvailability() {
+    if (isLocalAddress()) {
+        showToast("Önce TierLove'u internette yayınlamalısın.");
+        return false;
+    }
+
+    return true;
+}
+
 function displayShareLink(link) {
     if (!elements.shareLinkInput || !elements.shareResult) return;
 
@@ -850,14 +849,9 @@ function displayShareLink(link) {
     });
 }
 
-function checkShareAvailability() {
-    if (isLocalAddress()) {
-        showToast("Paylaşım için önce TierLove'u internette yayınlamalısın.");
-        return false;
-    }
-
-    return true;
-}
+// --------------------------------------------------
+// Share Profile
+// --------------------------------------------------
 
 elements.shareProfileButton?.addEventListener("click", () => {
     if (!checkShareAvailability()) return;
@@ -874,7 +868,7 @@ elements.shareProfileButton?.addEventListener("click", () => {
         profile
     });
 
-    if (link.length > 8000) {
+    if (link.length > 12000) {
         showToast("Profil bilgileri çok uzun. Biraz kısalt.");
         return;
     }
@@ -883,31 +877,48 @@ elements.shareProfileButton?.addEventListener("click", () => {
     showToast("Profil bağlantısı hazır! 💜");
 });
 
+// --------------------------------------------------
+// Share All Categories
+// --------------------------------------------------
+
 elements.shareListButton?.addEventListener("click", () => {
     if (!checkShareAvailability()) return;
 
     saveData();
 
-    const list = {
+    const sharedCategories = Object.entries(categories).map(([key, category]) => {
+        const savedItems = categoryItems[key] || [];
+
+        return {
+            name: category.name,
+            items: savedItems.map(item => ({
+                name: item.name,
+                tier: item.tier
+            }))
+        };
+    });
+
+    const shareData = {
         type: "list",
-        title: elements.listTitleInput?.value.trim() || "İsimsiz Tier List",
-        category: categories[selectedCategory].name,
-        items: items.map(item => ({
-            name: item.name,
-            tier: item.tier
-        }))
+        title: elements.listTitleInput?.value.trim() || "TierLove Collection",
+        categories: sharedCategories
     };
 
-    const link = createShareLink(list);
+    const link = createShareLink(shareData);
 
-    if (link.length > 8000) {
-        showToast("Liste çok uzun. Biraz madde azalt.");
+    if (link.length > 12000) {
+        showToast("Paylaşım bağlantısı çok uzun. Biraz madde azalt.");
         return;
     }
 
     displayShareLink(link);
-    showToast("Liste bağlantısı hazır! ✨");
+
+    showToast("Bütün kategorilerin paylaşım bağlantısı hazır! 💜");
 });
+
+// --------------------------------------------------
+// Copy Share Link
+// --------------------------------------------------
 
 elements.copyShareLinkButton?.addEventListener("click", async () => {
     const link = elements.shareLinkInput?.value;
@@ -931,7 +942,7 @@ elements.copyShareLinkButton?.addEventListener("click", async () => {
 });
 
 // --------------------------------------------------
-// Shared View
+// Shared Page Helpers
 // --------------------------------------------------
 
 function createSharedElement(tag, className, content) {
@@ -951,17 +962,22 @@ function showSharedError() {
 
     elements.sharedView.replaceChildren();
 
-    elements.sharedView.appendChild(
+    const wrapper = document.createElement("div");
+    wrapper.className = "shared-error";
+
+    wrapper.appendChild(
         createSharedElement("h1", "shared-title", "Bağlantı açılamadı")
     );
 
-    elements.sharedView.appendChild(
+    wrapper.appendChild(
         createSharedElement(
             "p",
             "shared-bio",
             "Bu paylaşım bağlantısı geçersiz veya bozulmuş olabilir."
         )
     );
+
+    elements.sharedView.appendChild(wrapper);
 }
 
 function validateSharedData(data) {
@@ -983,29 +999,56 @@ function validateSharedData(data) {
     }
 
     if (data.type === "list") {
-        if (!Array.isArray(data.items) || data.items.length > 200) {
+        // Support older single-category share links.
+        if (Array.isArray(data.items)) {
+            return (
+                data.items.length <= 200 &&
+                data.items.every(item =>
+                    item &&
+                    typeof item.name === "string" &&
+                    item.name.length <= 100 &&
+                    isValidTier(item.tier)
+                )
+            );
+        }
+
+        if (!Array.isArray(data.categories) || data.categories.length > 100) {
             return false;
         }
 
-        return data.items.every(item =>
-            item &&
-            typeof item.name === "string" &&
-            item.name.length <= 100 &&
-            isValidTier(item.tier)
+        return data.categories.every(category =>
+            category &&
+            typeof category.name === "string" &&
+            category.name.length <= 100 &&
+            Array.isArray(category.items) &&
+            category.items.length <= 200 &&
+            category.items.every(item =>
+                item &&
+                typeof item.name === "string" &&
+                item.name.length <= 100 &&
+                isValidTier(item.tier)
+            )
         );
     }
 
     return false;
 }
 
+// --------------------------------------------------
+// Shared Profile Page
+// --------------------------------------------------
+
 function renderSharedProfile(data) {
     const profile = data.profile;
 
-    elements.sharedView.appendChild(
+    const wrapper = document.createElement("div");
+    wrapper.className = "shared-profile-page";
+
+    wrapper.appendChild(
         createSharedElement("span", "shared-eyebrow", "TIERLOVE PROFILE")
     );
 
-    elements.sharedView.appendChild(
+    wrapper.appendChild(
         createSharedElement("h1", "shared-title", "Birlikte daha güzel 💜")
     );
 
@@ -1015,39 +1058,69 @@ function renderSharedProfile(data) {
     card.appendChild(
         createSharedElement(
             "h2",
-            "",
+            "shared-profile-names",
             `${profile.firstName || "İsimsiz"} & ${profile.partnerName || "Partner"}`
         )
     );
 
     if (profile.bio) {
-        card.appendChild(createSharedElement("p", "shared-bio", profile.bio));
+        card.appendChild(
+            createSharedElement("p", "shared-bio", profile.bio)
+        );
     }
 
     card.appendChild(
-        createSharedElement("p", "shared-note", "Bu profil TierLove ile oluşturuldu.")
+        createSharedElement(
+            "p",
+            "shared-note",
+            "Bu profil TierLove ile oluşturuldu."
+        )
     );
 
-    elements.sharedView.appendChild(card);
+    wrapper.appendChild(card);
+    elements.sharedView.appendChild(wrapper);
 }
 
-function renderSharedList(data) {
-    elements.sharedView.appendChild(
-        createSharedElement("span", "shared-eyebrow", "TIERLOVE TIER LIST")
+// --------------------------------------------------
+// Shared Tier List Page
+// --------------------------------------------------
+
+function getSharedCategories(data) {
+    if (Array.isArray(data.categories)) {
+        return data.categories;
+    }
+
+    // Convert an older single-category share into the new format.
+    if (Array.isArray(data.items)) {
+        return [{
+            name: data.category || "Paylaşılan Liste",
+            items: data.items
+        }];
+    }
+
+    return [];
+}
+
+function renderSharedCategory(category) {
+    const section = document.createElement("section");
+    section.className = "shared-category-section";
+
+    const heading = createSharedElement(
+        "h2",
+        "shared-section-title",
+        category.name
     );
 
-    elements.sharedView.appendChild(
-        createSharedElement("h1", "shared-title", data.title || "Tier List")
-    );
-
-    elements.sharedView.appendChild(
-        createSharedElement("p", "shared-category", data.category || "")
-    );
+    section.appendChild(heading);
 
     const board = document.createElement("div");
     board.className = "shared-board";
 
     VALID_TIERS.forEach(tier => {
+        const tierItems = category.items.filter(item => item.tier === tier);
+
+        if (tierItems.length === 0) return;
+
         const row = document.createElement("div");
         row.className = "shared-tier-row";
 
@@ -1060,39 +1133,135 @@ function renderSharedList(data) {
         const content = document.createElement("div");
         content.className = "shared-tier-items";
 
-        data.items
-            .filter(item => item.tier === tier)
-            .forEach(item => {
-                content.appendChild(
-                    createSharedElement("span", "list-item", item.name)
-                );
-            });
+        tierItems.forEach(item => {
+            content.appendChild(
+                createSharedElement("span", "list-item", item.name)
+            );
+        });
 
         row.append(label, content);
         board.appendChild(row);
     });
 
-    const unrankedItems = data.items.filter(item => item.tier === null);
+    const unrankedItems = category.items.filter(item => item.tier === null);
 
     if (unrankedItems.length > 0) {
-        const row = document.createElement("div");
-        row.className = "shared-unranked";
+        const unranked = document.createElement("div");
+        unranked.className = "shared-unranked";
 
-        row.appendChild(
+        unranked.appendChild(
             createSharedElement("h3", "", "Sıralanmamış Maddeler")
         );
 
         unrankedItems.forEach(item => {
-            row.appendChild(
+            unranked.appendChild(
                 createSharedElement("span", "list-item", item.name)
             );
         });
 
-        board.appendChild(row);
+        board.appendChild(unranked);
     }
 
-    elements.sharedView.appendChild(board);
+    if (category.items.length === 0) {
+        board.appendChild(
+            createSharedElement(
+                "p",
+                "shared-empty-category",
+                "Bu kategoride henüz madde eklenmemiş."
+            )
+        );
+    }
+
+    section.appendChild(board);
+
+    return section;
 }
+
+function renderSharedList(data) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "shared-list-page";
+
+    const header = document.createElement("header");
+    header.className = "shared-page-header";
+
+    header.appendChild(
+        createSharedElement("span", "shared-eyebrow", "TIERLOVE COLLECTION")
+    );
+
+    header.appendChild(
+        createSharedElement(
+            "h1",
+            "shared-title",
+            data.title || "TierLove Collection"
+        )
+    );
+
+    header.appendChild(
+        createSharedElement(
+            "p",
+            "shared-category",
+            "Bu koleksiyon TierLove ile oluşturuldu. 💜"
+        )
+    );
+
+    const categoriesList = getSharedCategories(data);
+
+    const summary = createSharedElement(
+        "p",
+        "shared-summary",
+        `${categoriesList.length} kategori paylaşıldı`
+    );
+
+    header.appendChild(summary);
+    wrapper.appendChild(header);
+
+    const collection = document.createElement("div");
+    collection.className = "shared-collection";
+
+    categoriesList.forEach(category => {
+        collection.appendChild(renderSharedCategory(category));
+    });
+
+    wrapper.appendChild(collection);
+
+    const footer = document.createElement("footer");
+    footer.className = "shared-page-footer";
+
+    footer.appendChild(
+        createSharedElement(
+            "h2",
+            "shared-footer-title",
+            "Sen de kendi listeni oluştur."
+        )
+    );
+
+    footer.appendChild(
+        createSharedElement(
+            "p",
+            "shared-footer-text",
+            "Favorilerini sırala, karşılaştır ve arkadaşlarınla paylaş."
+        )
+    );
+
+    const createButton = document.createElement("a");
+    createButton.className = "shared-create-button";
+    createButton.textContent = "TierLove'u keşfet";
+
+    const homeUrl = new URL(window.location.href);
+    homeUrl.searchParams.delete("share");
+    homeUrl.hash = "";
+
+    createButton.href = homeUrl.toString();
+
+    footer.appendChild(createButton);
+    wrapper.appendChild(footer);
+
+    elements.sharedView.appendChild(wrapper);
+}
+
+// --------------------------------------------------
+// Load Shared Page
+// --------------------------------------------------
 
 function loadSharedView() {
     if (!elements.sharedView || !elements.appShell) return false;
@@ -1125,6 +1294,10 @@ function loadSharedView() {
         } else if (data.type === "list") {
             renderSharedList(data);
         }
+
+        document.title = data.title
+            ? `${data.title} | TierLove`
+            : "TierLove | Paylaşım";
 
         return true;
     } catch (error) {
